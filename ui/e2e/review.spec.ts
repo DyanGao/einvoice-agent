@@ -173,6 +173,12 @@ test("a valid e-invoice needs no review and has no page to show", async ({ page 
   await page.getByRole("row", { name: new RegExp(t("review.not_required")) }).getByRole("link").click();
   await expect(page.getByText(t("doc.notRequired"))).toBeVisible();
   await expect(page.getByRole("region", { name: t("doc.whyReview.region") })).toHaveCount(0);
+  // Booked without a person, and every choice made for it is shown.
+  const decided = page.getByRole("region", { name: t("doc.disclosed.region") });
+  await expect(decided.getByText(startOf(t("server.made.booked")))).toBeVisible();
+  await expect(decided.getByText(startOf(t("server.made.supplier")))).toBeVisible();
+  await expect(decided.getByText(/PO-\d{6}/).first()).toBeVisible();
+  await expect(decided.getByText(/TX-\d{6}/).first()).toBeVisible();
   // It was matched in the ERP: an order quoted exactly, and the transfer that paid it.
   const matching = page.getByRole("region", { name: t("doc.match.region") });
   await expect(matching.getByText(/PO-\d{6}/).first()).toBeVisible();
@@ -372,7 +378,9 @@ test("dates in the fields are written the reader's way, and saved as the same da
 test.describe("no English on a German page", () => {
   test.skip(LOCALE !== "de", "the scan reads German pages");
   // What the pages show from the invoices and mails themselves: data, not the UI's text.
-  const DATA = ["sent twice", "not a copy after all", "anna", "ben"];
+  // The thresholds' version ("2026-11-14.1", app/decide/thresholds.json) is an
+  // identifier the decision names, not a decimal written the English way.
+  const DATA = ["sent twice", "not a copy after all", "anna", "ben", /\b\d{4}-\d{2}-\d{2}\.\d+\b/g];
 
   test("the queue, every document, the mail page", async ({ page }) => {
     await page.goto("/");

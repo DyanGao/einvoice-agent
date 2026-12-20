@@ -103,3 +103,35 @@ def test_a_run_of_one_split_is_scored_on_that_split_only(tmp_path):
     assert [d.id for d in found] == ["b"]
     with pytest.raises(KeyError):
         documents([tmp_path], "local-rules", Calibration.load())
+
+
+def test_a_wrong_booking_that_fails_a_hard_gate_says_which():
+    from eval.sweep import wrong_bookings
+
+    result = {
+        "system": "llm-rules",
+        "test": {
+            "wrong_but_auto": [
+                {"set": "pdf", "id": "pdf-0007", "wrong": ["vat_total"], "hard_gates": ["amounts"]}
+            ]
+        },
+    }
+    (failure,) = wrong_bookings(result)
+    assert "hard gates: amounts" in failure
+
+
+def test_a_document_not_read_fails_every_hard_gate(tmp_path):
+    import json
+
+    from app.extract.confidence import Calibration
+    from eval.gates import GATES
+    from eval.generators.structured import generate
+    from eval.sweep import documents
+
+    record = next(generate(1)).gold_record() | {"id": "b", "split": "test"}
+    (tmp_path / "gold.jsonl").write_text(json.dumps(record) + "\n")
+    prediction = {"id": "b", "invoice": None, "error": "not read"}
+    (tmp_path / "predictions-local-rules.jsonl").write_text(json.dumps(prediction) + "\n")
+
+    (found,) = documents([tmp_path], "local-rules", Calibration.load(), split="test")
+    assert found.gates == GATES

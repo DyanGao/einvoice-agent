@@ -15,6 +15,10 @@ writes it to
 app/decide/thresholds.json, the file the application loads. `report` shows
 the curve on both splits and the operating point on the held-out split.
 
+Of the invoices let through with a wrong field, those that fail a hard gate
+(eval/gates.py: VAT rate, amounts, retention year) are named as critical:
+booked, they are wrong in the books, not only in a detail.
+
 Measured here is reading only. Whether the checks catch planted problems is
 measured on the exception set (eval/exceptions.py); the business rules of the
 engine are policy and have no threshold. Reads predictions eval.run wrote
@@ -32,6 +36,7 @@ from app.decide import THRESHOLDS_FILE, DecisionSettings, reading_causes
 from app.extract.confidence import Calibration, document_text, printed_but_unread, score
 from app.extract.draft import InvoiceDraft
 from app.models import Invoice
+from eval.gates import failed_gates
 from eval.generators.structured import GOLD_FILE
 from eval.run import LLM_RULES, predictions_file, read_jsonl
 from eval.score import wrong_fields
@@ -50,6 +55,8 @@ class Document:
     # None: the extractor gave nothing usable.
     draft: InvoiceDraft | None
     wrong: tuple[str, ...]
+    # The hard gates the reading fails (eval/gates.py).
+    gates: tuple[str, ...] = ()
 
     def causes(self, threshold: float) -> list[str]:
         """Why the reading part of the decision engine would hold it back."""
@@ -86,7 +93,16 @@ def documents(
                     }
                 )
             wrong, _ = wrong_fields(truth, draft)
-            found.append(Document(set_dir.name, gold["id"], gold["split"], draft, tuple(wrong)))
+            found.append(
+                Document(
+                    set_dir.name,
+                    gold["id"],
+                    gold["split"],
+                    draft,
+                    tuple(wrong),
+                    failed_gates(truth, draft, wrong),
+                )
+            )
     return found
 
 
@@ -217,10 +233,17 @@ def report(
                 sorted(Counter(cause for d in members for cause in d.causes(threshold)).items())
             ),
             "wrong_but_auto": [
-                {"set": d.set_name, "id": d.id, "wrong": list(d.wrong)}
+                {
+                    "set": d.set_name,
+                    "id": d.id,
+                    "wrong": list(d.wrong),
+                    "hard_gates": list(d.gates),
+                }
                 for d in members
                 if d.wrong and d.auto(threshold)
             ],
+            # Booked without a person and failing a hard gate.
+            "critical_but_auto": sum(bool(d.gates) and d.auto(threshold) for d in members),
         }
     for name, reference in settings.get("reference_auto_rate", {}).items():
         found = result.get("test", {}).get("by_set", {}).get(name)
@@ -238,6 +261,7 @@ def wrong_bookings(result: dict) -> list[str]:
     return [
         f"{result['system']}: {wrong['set']}/{wrong['id']} booked without a person with "
         f"{', '.join(wrong['wrong'])} wrong"
+        + (f" (hard gates: {', '.join(wrong['hard_gates'])})" if wrong.get("hard_gates") else "")
         for wrong in result.get("test", {}).get("wrong_but_auto", [])
     ]
 
@@ -259,6 +283,7 @@ def _print(result: dict) -> None:
             print(f"  {name}:")
             print(_row(p))
         print(f"  held back, by reason: {section['held_back']}")
+        print(f"  booked without a person and failing a hard gate: {section['critical_but_auto']}")
         for wrong in section["wrong_but_auto"]:
             print(f"  WRONG BUT AUTO {wrong}")
 

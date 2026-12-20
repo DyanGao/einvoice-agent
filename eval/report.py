@@ -74,6 +74,8 @@ def extraction(set_dir: Path, system: str, split: str | None = "test") -> dict |
         "field_accuracy": summary["field_accuracy"],
         "document_exact_match": summary["document_exact_match"],
         "validation_correctness": summary["validation_correctness"],
+        "gated_score": summary["gated_score"],
+        "gate_failures": dict(total.gate_failures),
         "wrong_by_field": dict(report.wrong_by_field.most_common()),
         "failures": [
             {"id": failure["id"], "wrong_fields": failure["wrong_fields"]}

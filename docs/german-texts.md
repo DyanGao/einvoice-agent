@@ -8,7 +8,7 @@ and run `make german-texts`.
 
 `{name}` is filled in when the text is shown: an amount, a date, a field's label, another text.
 
-507 texts.
+521 texts.
 
 ## Glossary
 
@@ -39,7 +39,7 @@ words in the third column.
 - Sign-in (19)
 - Queue (incoming invoices) (40)
 - Document states (19)
-- Review page (80)
+- Review page (82)
 - Rejection reasons (4)
 - Findings and causes (34)
 - History (23)
@@ -50,6 +50,7 @@ words in the third column.
 - Written by the server: delivery (19)
 - Written by the server: finding (21)
 - Written by the server: grounds (3)
+- Written by the server: made (12)
 - Written by the server: match (23)
 - Written by the server: order_note (3)
 - Written by the server: party (2)
@@ -199,6 +200,8 @@ words in the third column.
 | `doc.whyReview.region` | Why review | Grund der Prüfung |
 | `doc.whyReview.title` | Why a person needs to look | Warum ein Mensch prüfen muss |
 | `doc.whyReview.seeChecks` | See the checks below. | Siehe die Prüfungen unten. |
+| `doc.disclosed.region` | Decided without a person | Ohne Menschen entschieden |
+| `doc.disclosed.title` | What was decided without a person | Was ohne einen Menschen entschieden wurde |
 | `doc.checks` | Checks | Prüfungen |
 | `doc.match.region` | Matching | Abgleich |
 | `doc.match.title` | Matched in the ERP | Abgleich mit dem ERP |
@@ -546,6 +549,23 @@ words in the third column.
 | `server.grounds.content` | to the supplier's account, without an invoice number | auf das Konto des Lieferanten, ohne Rechnungsnummer |
 | `server.grounds.exact_reference` | and quotes the invoice number | und nennt die Rechnungsnummer |
 | `server.grounds.similar_reference` | and quotes the invoice number with a slip | und nennt die Rechnungsnummer mit einem Tippfehler |
+
+## Written by the server: made
+
+| Key | English | Deutsch |
+| --- | --- | --- |
+| `server.made.booked` | booked without a person: nothing held it back (thresholds {version}) | ohne einen Menschen gebucht: nichts sprach dagegen (Schwellenwerte {version}) |
+| `server.made.to_review` | sent to a person for review (thresholds {version}) | einem Menschen zur Prüfung gegeben (Schwellenwerte {version}) |
+| `server.made.supplier` | supplier {supplier} in the ERP taken as the seller | dem Lieferanten {supplier} im ERP zugeordnet |
+| `server.made.order_quoted` | order {order} taken, as the invoice quotes it | Bestellung {order} übernommen, wie die Rechnung sie nennt |
+| `server.made.order_slip` | order {order} taken, although the invoice quotes it with a slip | Bestellung {order} übernommen, obwohl die Rechnung sie mit einem Tippfehler nennt |
+| `server.made.order_content` | order {order} taken, found by what the invoice bills | Bestellung {order} übernommen, gefunden über die abgerechneten Positionen |
+| `server.made.delivery` | delivery {delivery} taken as what this invoice bills | Wareneingang {delivery} als das übernommen, was diese Rechnung abrechnet |
+| `server.made.payment` | bank transaction {transaction} taken as payment of {paid_amount} | Banktransaktion {transaction} als Zahlung von {paid_amount} übernommen |
+| `server.made.offset` | {paid_amount} of bank transaction {transaction} taken as settled by credit note {credit_note} | {paid_amount} der Banktransaktion {transaction} als durch Gutschrift {credit_note} verrechnet übernommen |
+| `server.made.credit_link` | linked to invoice {invoice}: {why} | mit Rechnung {invoice} verknüpft: {why} |
+| `server.made.computed` | computed, not read from the document: {fields} | berechnet, nicht vom Beleg ausgelesen: {fields} |
+| `server.made.noted` | noted, but not a reason to stop the booking: {details} | vermerkt, aber kein Grund, die Buchung anzuhalten: {details} |
 
 ## Written by the server: match
 

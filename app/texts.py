@@ -138,6 +138,22 @@ ENGLISH: dict[str, str] = {
         "it reads"
     ),
     "reason.corrected": "a reviewer changed it; it waits for approval",
+    # What the decision engine decided without a person (app/decide/engine.py)
+    "made.booked": "booked without a person: nothing held it back (thresholds {version})",
+    "made.to_review": "sent to a person for review (thresholds {version})",
+    "made.supplier": "supplier {supplier} in the ERP taken as the seller",
+    "made.order_quoted": "order {order} taken, as the invoice quotes it",
+    "made.order_slip": "order {order} taken, although the invoice quotes it with a slip",
+    "made.order_content": "order {order} taken, found by what the invoice bills",
+    "made.delivery": "delivery {delivery} taken as what this invoice bills",
+    "made.payment": "bank transaction {transaction} taken as payment of {paid_amount}",
+    "made.offset": (
+        "{paid_amount} of bank transaction {transaction} taken as settled by credit note "
+        "{credit_note}"
+    ),
+    "made.credit_link": "linked to invoice {invoice}: {why}",
+    "made.computed": "computed, not read from the document: {fields}",
+    "made.noted": "noted, but not a reason to stop the booking: {details}",
     # Match explanations (app/matching/matcher.py)
     "match.order_named": "order {order} is named on the invoice",
     "match.delivery_exact": "delivery {delivery} contains exactly the billed items",

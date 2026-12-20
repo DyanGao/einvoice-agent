@@ -11,6 +11,11 @@ right?) and how many cases went to a person for any reason; for the clean
 invoices, how many were sent to a person and why. No services, no model:
 the cases are invoice data, not files, so reading errors are not part of
 this measurement.
+
+Every case is also checked for disclosure (eval/disclosure.py): each
+decision stored for it — route, supplier, order, delivery, payments, values
+computed, findings noted — must be on the list the reviewer sees. The gate
+fails on any that is not.
 """
 
 import argparse
@@ -31,6 +36,7 @@ from app.db import DEFAULT_TENANT_ID, Base, DocumentRow, DraftRow
 from app.db.review import ReviewState
 from app.extract.draft import InvoiceDraft
 from app.models import DocumentFormat
+from eval.disclosure import undisclosed
 from eval.generators.canonical import CanonicalInvoice
 from eval.generators.exceptions import (
     CLEAN,
@@ -74,6 +80,8 @@ class Outcome:
     # What the decision engine made of it, and why (causes, in order).
     route: str = "review"
     causes: tuple[str, ...] = ()
+    # Decisions stored for it that its disclosures leave out (eval/disclosure.py).
+    undisclosed: tuple[str, ...] = ()
 
     def review_types(self) -> set[FindingType]:
         """Only findings that send the invoice to a person count: one shown
@@ -131,6 +139,7 @@ def run(exceptions: ExceptionSet) -> list[Outcome]:
                     findings,
                     route=document.decision.route,
                     causes=tuple(reason["cause"] for reason in document.decision.reasons),
+                    undisclosed=tuple(undisclosed(document)),
                 )
             )
             # Each case meets the same invoices on file, never another case.
@@ -174,6 +183,13 @@ def score(outcomes: list[Outcome]) -> dict:
         variants.setdefault((outcome.case.kind, outcome.case.variant), []).append(outcome)
     clean = [outcome for outcome in outcomes if outcome.case.kind == CLEAN]
     return {
+        # Must be empty: a decision the reviewer cannot see (eval/disclosure.py).
+        "undisclosed": [
+            {"id": outcome.case.id, "route": outcome.route, "missing": list(outcome.undisclosed)}
+            for outcome in outcomes
+            if outcome.undisclosed
+        ],
+        "disclosed_decisions": sum(1 for outcome in outcomes if not outcome.undisclosed),
         "by_kind": by_kind,
         "by_variant": {
             f"{kind}/{variant}": {
@@ -253,6 +269,13 @@ def _print(result: dict) -> None:
         f"booked without review, held back {clean['held_back']}; "
         f"{planted} invoices with a planted problem booked without review"
     )
+    disclosed = result["disclosed_decisions"]
+    print(
+        f"disclosure: {disclosed} of {disclosed + len(result['undisclosed'])} cases disclose "
+        "every decision made without a person"
+    )
+    for case in result["undisclosed"][:5]:
+        print(f"  UNDISCLOSED {case}")
     print(f"{'variant':<40}{'cases':>6}{'detected':>10}{'to review':>11}")
     for name, row in result["by_variant"].items():
         print(f"  {name:<38}{row['cases']:>6}{row['detected']:>10}{row['sent_to_review']:>11}")
@@ -283,15 +306,23 @@ def main() -> int:
     )
     print(f"== exception set, {args.split} split, seed {args.seed}")
     _print(result)
-    failed = [
-        kind
-        for kind in GATED
-        if args.gate is not None and (result["by_kind"][kind]["recall"] or 0) < args.gate
-    ] + [
-        f"{kind} (booked without review)"
-        for kind, row in result["by_kind"].items()
-        if args.gate is not None and row["booked_without_review"]
-    ]
+    failed = (
+        [
+            kind
+            for kind in GATED
+            if args.gate is not None and (result["by_kind"][kind]["recall"] or 0) < args.gate
+        ]
+        + [
+            f"{kind} (booked without review)"
+            for kind, row in result["by_kind"].items()
+            if args.gate is not None and row["booked_without_review"]
+        ]
+        + (
+            [f"{len(result['undisclosed'])} cases with undisclosed decisions"]
+            if args.gate is not None and result["undisclosed"]
+            else []
+        )
+    )
     if failed:
         print(f"GATE FAILED: {', '.join(failed)}")
         return 1

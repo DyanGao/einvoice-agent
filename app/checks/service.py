@@ -269,14 +269,27 @@ def _store_decision(document: DocumentRow, decision: Decision) -> None:
         }
         for reason in decision.reasons
     ]
+    disclosed = [
+        {
+            "kind": item.kind.value,
+            "message": item.message,
+            "text": said(item.message),
+            "fields": list(item.fields),
+        }
+        for item in decision.disclosed
+    ]
     if document.decision is None:
         document.decision = DecisionRow(
-            route=decision.route.value, reasons=reasons, version=decision.version
+            route=decision.route.value,
+            reasons=reasons,
+            version=decision.version,
+            disclosed=disclosed,
         )
     else:
         document.decision.route = decision.route.value
         document.decision.reasons = reasons
         document.decision.version = decision.version
+        document.decision.disclosed = disclosed
         document.decision.decided_at = datetime.now(UTC)
 
 
@@ -430,6 +443,7 @@ class Checker:
             # together: a changed draft waits for a person's approval.
             corrected=document.draft.data != document.draft.original,
             settings=self.decisions,
+            credit=context.credit,
         )
         _store_decision(document, decision)
         document.review_state = (

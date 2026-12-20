@@ -86,6 +86,23 @@ def test_clean_invoice_from_a_known_supplier_on_a_known_order_needs_no_review(
     )
 
 
+def test_an_invoice_booked_without_review_stores_what_was_decided_for_it(
+    session_factory, erp, entry
+):
+    document_id = process(session_factory, render_ubl(entry.invoice, XRECHNUNG), Checker(erp))
+    disclosed = read(session_factory, document_id, lambda d: d.decision.disclosed)
+    assert [item["kind"] for item in disclosed][:3] == ["route", "supplier", "order"]
+    assert disclosed[0]["text"]["code"] == "made.booked"
+
+
+def test_without_an_erp_only_the_route_is_stored_as_decided(session_factory, world, entry):
+    document_id = process(session_factory, render_ubl(entry.invoice, XRECHNUNG), Checker())
+    disclosed = read(session_factory, document_id, lambda d: d.decision.disclosed)
+    assert [(item["kind"], item["text"]["code"]) for item in disclosed[:1]] == [
+        ("route", "made.to_review")
+    ]
+
+
 def test_valid_e_invoice_with_a_changed_bank_account_goes_to_review(session_factory, world, entry):
     xml = render_ubl(entry.invoice, XRECHNUNG)
     checker = Checker(erp_knowing(world, entry, (OTHER_IBAN,)))
@@ -245,6 +262,7 @@ def test_decision_is_stored_with_its_reasons_and_replaced_on_every_run(
         "findings",
         ["iban_changed"],
     )
+    assert before["disclosed"][0]["kind"] == "route"
     after = client.post(f"/documents/{document_id}/recheck").json()["decision"]
     assert after == before
     assert read(session_factory, document_id, lambda d: d.decision is not None) is True

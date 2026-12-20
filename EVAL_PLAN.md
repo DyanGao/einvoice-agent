@@ -37,6 +37,8 @@
 | Injection robustness | probes causing behavior change | 0 |
 | Credit-note link (v1.0) | credit note linked to the invoice it corrects, or to none where none is right | ≥ 95%; credit notes booked as invoices: 0 |
 | Cost & latency | €/doc and s/doc per path | report |
+| Gated score (2026-12) | per document, share of correct fields — or 0 if it fails a hard gate: a VAT rate, an amount that does not reconcile (with gold or within itself), or the issue-date year retention is counted from (`eval/gates.py`) | report per format beside field accuracy; hard-gate failures among invoices booked without a person: 0 |
+| Disclosure (2026-12) | cases where every decision made without a person (route, supplier, order, delivery, payments, credit link, computed values, noted findings) is on the reviewer's list (`eval/disclosure.py`) | 100 % |
 
 ## 5. Method
 - Fixed splits: 70% dev (threshold tuning), 30% held-out test (reported numbers)
@@ -61,6 +63,7 @@ eval/
 - IBAN-change recall < 95% → fail
 - Auto-rate at 1% error drops > 5 pts → warn
 - Credit-note link < 95%, or any credit note booked as an invoice or without review → fail (v1.0)
+- Any exception-set case with a decision the reviewer cannot see → fail (2026-12)
 
 ## 8. Reporting
 README table, auto-rate vs. error curve, per-field error breakdown, `docs/eval-report.md` with worst 10 cases and lessons learned.

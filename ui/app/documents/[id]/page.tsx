@@ -520,6 +520,19 @@ export default function ReviewPage() {
           </section>
         )}
 
+        {(detail.decision?.disclosed?.length ?? 0) > 0 && (
+          <section className="group" aria-label={t("doc.disclosed.region")}>
+            <h2>{t("doc.disclosed.title")}</h2>
+            <ul className="violations">
+              {detail.decision?.disclosed.map((item, index) => (
+                <li key={index} className="violation" data-kind={item.kind}>
+                  {i18n.server(item.text, item.message)}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
         {detail.findings.length > 0 && (
           <section className="group">
             <h2>{t("doc.checks")}</h2>

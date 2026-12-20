@@ -13,6 +13,10 @@ only applies to documents whose gold carries an expected verdict (structured
 formats); PDFs and scans have none.
 
 Predictions may be partial (an InvoiceDraft): a missing field is a wrong field.
+
+Gated score: each document's share of correct fields, or 0 where it fails a
+hard gate (eval/gates.py: a VAT rate, an amount that does not reconcile, the
+year retention is counted from). Field accuracy stays as it was beside it.
 """
 
 import argparse
@@ -26,6 +30,7 @@ from typing import Any
 
 from app.extract import InvoiceDraft
 from app.models import Invoice
+from eval.gates import GATES, failed_gates
 from eval.generators.structured import GOLD_FILE
 from eval.run import predictions_file, read_jsonl
 
@@ -77,6 +82,14 @@ class Bucket:
     documents_exact: int = 0
     validation_expected: int = 0
     validation_correct: int = 0
+    # Sum of the documents' gated scores, and how often each hard gate failed.
+    gated_total: float = 0.0
+    gate_failures: Counter = field(default_factory=Counter)
+    documents_gated: int = 0
+
+    @property
+    def gated_score(self) -> float:
+        return self.gated_total / self.documents if self.documents else 0.0
 
     @property
     def field_accuracy(self) -> float:
@@ -91,8 +104,11 @@ class Bucket:
     def summary(self) -> dict:
         return {
             **asdict(self),
+            # asdict would rebuild the Counter from its (gate, count) pairs.
+            "gate_failures": dict(self.gate_failures),
             "field_accuracy": self.field_accuracy,
             "document_exact_match": self.documents_exact / self.documents if self.documents else 0,
+            "gated_score": self.gated_score,
             "validation_correctness": self.validation_correctness,
         }
 
@@ -134,10 +150,10 @@ def score(gold_records: list[dict], predictions: list[dict], split: str | None =
         bucket = report.by_format.setdefault(gold["format"], Bucket())
         prediction = by_id.get(gold["id"]) or {"valid": None, "error_rules": [], "invoice": None}
         predicted = prediction["invoice"]
-        wrong, compared = wrong_fields(
-            Invoice.model_validate(gold["invoice"]),
-            None if predicted is None else InvoiceDraft.model_validate(predicted),
-        )
+        truth = Invoice.model_validate(gold["invoice"])
+        draft = None if predicted is None else InvoiceDraft.model_validate(predicted)
+        wrong, compared = wrong_fields(truth, draft)
+        gates = failed_gates(truth, draft, wrong)
         has_verdict = gold["expected_valid"] is not None
         verdict_ok = validation_correct(gold, prediction) if has_verdict else True
 
@@ -145,6 +161,10 @@ def score(gold_records: list[dict], predictions: list[dict], split: str | None =
         bucket.fields_total += compared
         bucket.fields_correct += compared - len(wrong)
         bucket.documents_exact += not wrong
+        bucket.gated_total += 0.0 if gates else (compared - len(wrong)) / compared
+        bucket.documents_gated += bool(gates)
+        for gate in gates:
+            bucket.gate_failures[gate] += 1
         bucket.validation_expected += has_verdict
         bucket.validation_correct += has_verdict and verdict_ok
         report.wrong_by_field.update(_POSITION.sub(".*.", path) for path in wrong)
@@ -153,6 +173,7 @@ def score(gold_records: list[dict], predictions: list[dict], split: str | None =
                 {
                     "id": gold["id"],
                     "wrong_fields": wrong,
+                    "hard_gates": list(gates),
                     "validation_correct": verdict_ok,
                     "expected_valid": gold["expected_valid"],
                     "expected_rule": gold["expected_rule"],
@@ -165,7 +186,7 @@ def score(gold_records: list[dict], predictions: list[dict], split: str | None =
 
 
 def format_table(report: Report) -> str:
-    rows = ["format        docs   field acc.   doc exact   validation"]
+    rows = ["format        docs   field acc.   doc exact   validation   gated   gates failed"]
     for name, bucket in sorted(report.by_format.items()):
         summary = bucket.summary()
         validation = summary["validation_correctness"]
@@ -173,6 +194,15 @@ def format_table(report: Report) -> str:
             f"{name:<12} {bucket.documents:>5}   {summary['field_accuracy']:>9.2%}   "
             f"{summary['document_exact_match']:>9.2%}   "
             + ("      n/a" if validation is None else f"{validation:>9.2%}")
+            + f"   {summary['gated_score']:>6.2%}   "
+            + (
+                ", ".join(
+                    f"{gate} {bucket.gate_failures[gate]}"
+                    for gate in GATES
+                    if bucket.gate_failures[gate]
+                )
+                or "none"
+            )
         )
     return "\n".join(rows)
 

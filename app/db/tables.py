@@ -322,6 +322,12 @@ class DecisionRow(Base):
     reasons: Mapped[list[dict[str, Any]]] = mapped_column(Sealed("decisions.reasons"))
     # Version of the thresholds the decision was made with.
     version: Mapped[str] = mapped_column(String(50))
+    # What was decided without a person (app/decide/engine.py, Disclosure):
+    # [{"kind": ..., "message": ..., "text": ..., "fields": [...]}]. None on
+    # decisions made before it was recorded, until the checks run again.
+    disclosed: Mapped[list[dict[str, Any]] | None] = mapped_column(
+        Sealed("decisions.disclosed"), nullable=True
+    )
     decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
     document: Mapped[DocumentRow] = relationship(back_populates="decision")
