@@ -119,3 +119,13 @@ def test_clean_invoices_held_back_are_counted_by_reason(exceptions):
         1,
         {"order_by_content": 1},
     )
+
+
+def test_every_case_discloses_every_decision_made_without_a_person(outcomes):
+    assert [outcome.undisclosed for outcome in outcomes if outcome.undisclosed] == []
+
+
+def test_a_case_with_an_undisclosed_decision_is_listed(exceptions):
+    clean = case_of(exceptions, "clean")
+    result = score([Outcome(clean, (), route="auto", undisclosed=("order PO-1",))])
+    assert result["undisclosed"] == [{"id": clean.id, "route": "auto", "missing": ["order PO-1"]}]
