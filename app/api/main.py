@@ -291,6 +291,7 @@ def _detail(document: db.DocumentRow) -> dict:
             "route": document.decision.route,
             "reasons": document.decision.reasons,
             "version": document.decision.version,
+            "disclosed": document.decision.disclosed or [],
         },
         "findings": [
             {

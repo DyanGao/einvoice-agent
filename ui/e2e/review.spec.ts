@@ -173,6 +173,12 @@ test("a valid e-invoice needs no review and has no page to show", async ({ page 
   await page.getByRole("row", { name: new RegExp(t("review.not_required")) }).getByRole("link").click();
   await expect(page.getByText(t("doc.notRequired"))).toBeVisible();
   await expect(page.getByRole("region", { name: t("doc.whyReview.region") })).toHaveCount(0);
+  // Booked without a person, and every choice made for it is shown.
+  const decided = page.getByRole("region", { name: t("doc.disclosed.region") });
+  await expect(decided.getByText(startOf(t("server.made.booked")))).toBeVisible();
+  await expect(decided.getByText(startOf(t("server.made.supplier")))).toBeVisible();
+  await expect(decided.getByText(/PO-\d{6}/).first()).toBeVisible();
+  await expect(decided.getByText(/TX-\d{6}/).first()).toBeVisible();
   // It was matched in the ERP: an order quoted exactly, and the transfer that paid it.
   const matching = page.getByRole("region", { name: t("doc.match.region") });
   await expect(matching.getByText(/PO-\d{6}/).first()).toBeVisible();

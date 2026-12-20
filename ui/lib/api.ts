@@ -65,8 +65,22 @@ export type Reason = {
   findings: string[];
 };
 
-/** Whether the invoice may be booked without a person, and why not. */
-export type Decision = { route: "auto" | "review"; reasons: Reason[]; version: string };
+/** One thing the decision engine decided without a person. */
+export type Disclosure = {
+  kind: string;
+  message: string;
+  text?: Said | null;
+  fields: string[];
+};
+
+/** Whether the invoice may be booked without a person, why not, and what was
+ * decided for it without one (empty on decisions made before that was kept). */
+export type Decision = {
+  route: "auto" | "review";
+  reasons: Reason[];
+  version: string;
+  disclosed: Disclosure[];
+};
 
 /** The invoice on its way to a downstream system. */
 export type Delivery = {

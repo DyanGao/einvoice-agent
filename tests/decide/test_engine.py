@@ -4,11 +4,14 @@ from decimal import Decimal
 import pytest
 
 from app.checks import Finding, FindingType, Severity
-from app.decide import Cause, DecisionSettings, Route, decide, reading_causes
+from app.checks.context import KnownInvoice
+from app.checks.credit import CreditLink
+from app.decide import Cause, DecisionSettings, Made, Route, decide, reading_causes
 from app.extract import InvoiceDraft, LineDraft, PartyDraft, VatBreakdownDraft
-from app.matching import Basis, Match
+from app.matching import Basis, Match, Payment
 from app.models import DocumentFormat
 from app.pipeline import DocumentStatus
+from app.texts import Text
 
 SETTINGS = DecisionSettings(min_field_confidence=0.9)
 MATCHED = Match(
@@ -259,3 +262,111 @@ def test_e_invoice_needs_no_model_so_the_reader_does_not_matter():
 def test_the_calibrated_model_is_not_held_back():
     decision = run(invoice(source_format=DocumentFormat.PDF_TEXT), status=DocumentStatus.EXTRACTED)
     assert decision.route is Route.AUTO
+
+
+# --- disclosed decisions ------------------------------------------------------
+
+
+def disclosed(decision) -> list:
+    return [(item.kind, item.message.code) for item in decision.disclosed]
+
+
+def test_an_invoice_booked_without_a_person_says_so_first():
+    decision = run()
+    assert decision.disclosed[0].kind is Made.ROUTE
+    assert decision.disclosed[0].message.code == "made.booked"
+
+
+def test_an_invoice_sent_to_review_discloses_the_route_too():
+    decision = run(corrected=True)
+    assert decision.disclosed[0].message.code == "made.to_review"
+
+
+def test_the_route_names_the_thresholds_it_was_decided_on():
+    settings = DecisionSettings(min_field_confidence=0.9, version="2026-12-20.1")
+    assert run(settings=settings).disclosed[0].message.params == {"version": "2026-12-20.1"}
+
+
+def test_supplier_order_and_delivery_taken_from_the_erp_are_disclosed():
+    assert disclosed(run())[1:] == [
+        (Made.SUPPLIER, "made.supplier"),
+        (Made.ORDER, "made.order_quoted"),
+        (Made.DELIVERY, "made.delivery"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("basis", "code"),
+    [(Basis.SIMILAR_REFERENCE, "made.order_slip"), (Basis.CONTENT, "made.order_content")],
+)
+def test_an_order_not_quoted_exactly_is_disclosed_with_its_basis(basis, code):
+    match = Match(supplier_id="S1", po_number="PO-1", po_basis=basis, delivery_id="LS-1")
+    assert (Made.ORDER, code) in disclosed(run(match=match))
+
+
+def test_an_ambiguous_order_is_not_disclosed_as_taken():
+    match = Match(supplier_id="S1", po_number=None, po_basis=Basis.AMBIGUOUS)
+    assert Made.ORDER not in [kind for kind, _ in disclosed(run(match=match))]
+
+
+def test_each_payment_is_disclosed_with_its_amount():
+    match = Match(
+        supplier_id="S1",
+        po_number="PO-1",
+        po_basis=Basis.EXACT_REFERENCE,
+        delivery_id="LS-1",
+        payments=(
+            Payment("TX-1", Decimal("100.00")),
+            Payment("TX-2", Decimal("19.00"), credit_note="GS-1"),
+        ),
+    )
+    payments = [item.message for item in run(match=match).disclosed if item.kind is Made.PAYMENT]
+    assert [(text.code, text.params["paid_amount"]) for text in payments] == [
+        ("made.payment", Decimal("100.00")),
+        ("made.offset", Decimal("19.00")),
+    ]
+
+
+def test_the_invoice_a_credit_note_was_linked_to_is_disclosed():
+    known = KnownInvoice(
+        document_id="d1",
+        seller_name="Muster GmbH",
+        seller_vat_id="DE123456788",
+        number="RE-99",
+        issue_date=date(2026, 2, 1),
+        gross_total=Decimal("119.00"),
+    )
+    link = CreditLink(Basis.EXACT_REFERENCE, Text("credit.reference", number="RE-99"), known)
+    decision = decide(
+        invoice(type_code="381"),
+        status=DocumentStatus.VALID,
+        findings=(),
+        match=Match(supplier_id="S1"),
+        corrected=False,
+        settings=SETTINGS,
+        credit=link,
+    )
+    (item,) = [item for item in decision.disclosed if item.kind is Made.CREDIT_LINK]
+    assert item.message.params["invoice"] == "RE-99"
+
+
+def test_values_computed_rather_than_read_are_disclosed():
+    draft = invoice(derived_fields=("vat_total",), field_confidence={"vat_total": 0.99})
+    decision = run(draft, status=DocumentStatus.EXTRACTED)
+    (item,) = [item for item in decision.disclosed if item.kind is Made.COMPUTED]
+    assert (decision.route, item.fields) == (Route.AUTO, ("vat_total",))
+
+
+def test_a_finding_noted_for_information_is_disclosed_as_not_stopping_the_booking():
+    note = finding(FindingType.PO_NOT_QUOTED, Severity.INFO)
+    decision = run(findings=(note,))
+    assert (decision.route, (Made.NOTED, "made.noted") in disclosed(decision)) == (Route.AUTO, True)
+
+
+def test_a_finding_that_sends_to_review_is_a_reason_not_a_disclosure():
+    decision = run(findings=(finding(FindingType.IBAN_CHANGED),))
+    assert Made.NOTED not in [kind for kind, _ in disclosed(decision)]
+
+
+def test_without_an_erp_only_the_route_is_disclosed():
+    assert disclosed(run(match=None)) == [(Made.ROUTE, "made.to_review")]

@@ -15,6 +15,14 @@ The confidence threshold is the one number chosen from data
 (eval/sweep.py writes it); the other rules are policy and hold at any
 confidence: a changed bank account goes to a person even if every field was
 read with certainty.
+
+Whatever the route, the decision also discloses what was decided without a
+person (`Decision.disclosed`): the route itself, the supplier, order,
+delivery and payments taken from the ERP, the invoice a credit note was
+linked to, values computed rather than read, and findings noted that did not
+stop the booking. A person reviewing, or auditing a booking nobody looked
+at, sees every choice, not only the ones that held the invoice back.
+Disclosures describe; they never change the route.
 """
 
 import json
@@ -22,6 +30,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from app.checks.finding import Finding, FindingType, Severity
 from app.db.review import missing_for_approval
@@ -30,6 +39,9 @@ from app.extract.draft import InvoiceDraft
 from app.matching import Basis, Match
 from app.pipeline import DocumentStatus
 from app.texts import Text
+
+if TYPE_CHECKING:
+    from app.checks.credit import CreditLink
 
 THRESHOLDS_FILE = Path(__file__).with_name("thresholds.json")
 
@@ -67,12 +79,35 @@ class Reason:
     findings: tuple[str, ...] = ()
 
 
+class Made(StrEnum):
+    """Kinds of things decided without a person."""
+
+    ROUTE = "route"
+    SUPPLIER = "supplier"
+    ORDER = "order"
+    DELIVERY = "delivery"
+    PAYMENT = "payment"
+    CREDIT_LINK = "credit_link"
+    COMPUTED = "computed"
+    NOTED = "noted"
+
+
+@dataclass(frozen=True)
+class Disclosure:
+    kind: Made
+    message: str
+    # Dotted paths of the fields concerned, as the review UI uses them.
+    fields: tuple[str, ...] = ()
+
+
 @dataclass(frozen=True)
 class Decision:
     route: Route
     reasons: tuple[Reason, ...]
     # Which thresholds made it, for the audit trail.
     version: str
+    # Everything decided without a person, the route first.
+    disclosed: tuple[Disclosure, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -191,6 +226,92 @@ def business_causes(
     return reasons
 
 
+_ORDER_TEXT = {
+    Basis.EXACT_REFERENCE: "made.order_quoted",
+    Basis.SIMILAR_REFERENCE: "made.order_slip",
+    Basis.CONTENT: "made.order_content",
+}
+
+
+def disclosures(
+    draft: InvoiceDraft,
+    *,
+    route: Route,
+    findings: Iterable[Finding],
+    match: Match | None,
+    credit: "CreditLink | None",
+    settings: DecisionSettings,
+) -> list[Disclosure]:
+    """What was decided without a person, whatever the route."""
+    made = [
+        Disclosure(Made.ROUTE, Text("made.booked", version=settings.version))
+        if route is Route.AUTO
+        else Disclosure(Made.ROUTE, Text("made.to_review", version=settings.version))
+    ]
+    if match is not None and match.supplier_id is not None:
+        made.append(
+            Disclosure(
+                Made.SUPPLIER, Text("made.supplier", supplier=match.supplier_id), ("seller",)
+            )
+        )
+    if match is not None and match.po_number is not None and match.po_basis in _ORDER_TEXT:
+        made.append(
+            Disclosure(
+                Made.ORDER, Text(_ORDER_TEXT[match.po_basis], order=match.po_number), ("po_ref",)
+            )
+        )
+    if match is not None and match.delivery_id is not None:
+        made.append(Disclosure(Made.DELIVERY, Text("made.delivery", delivery=match.delivery_id)))
+    for payment in () if match is None else match.payments:
+        made.append(
+            Disclosure(
+                Made.PAYMENT,
+                Text(
+                    "made.payment",
+                    transaction=payment.bank_transaction_id,
+                    paid_amount=payment.amount,
+                )
+                if payment.credit_note is None
+                else Text(
+                    "made.offset",
+                    transaction=payment.bank_transaction_id,
+                    paid_amount=payment.amount,
+                    credit_note=payment.credit_note,
+                ),
+            )
+        )
+    if credit is not None and credit.invoice is not None:
+        made.append(
+            Disclosure(
+                Made.CREDIT_LINK,
+                Text(
+                    "made.credit_link",
+                    invoice=credit.invoice.number or credit.invoice.document_id,
+                    why=credit.explanation,
+                ),
+                ("preceding_ref",),
+            )
+        )
+    if draft.derived_fields:
+        made.append(
+            Disclosure(
+                Made.COMPUTED,
+                Text("made.computed", fields=list(draft.derived_fields)),
+                tuple(draft.derived_fields),
+            )
+        )
+    noted = [finding for finding in findings if finding.severity is not Severity.REVIEW]
+    if noted:
+        made.append(
+            Disclosure(
+                Made.NOTED,
+                Text("made.noted", details=[finding.message for finding in noted]),
+                tuple(dict.fromkeys(path for f in noted for path in f.fields)),
+            )
+        )
+    return made
+
+
 def decide(
     draft: InvoiceDraft,
     *,
@@ -199,7 +320,9 @@ def decide(
     match: Match | None,
     corrected: bool,
     settings: DecisionSettings,
+    credit: "CreditLink | None" = None,
 ) -> Decision:
+    findings = list(findings)
     if status not in _DECIDABLE:
         reasons = [Reason(Cause.NOT_READ, Text("reason.not_read", status=status.value))]
     else:
@@ -213,8 +336,19 @@ def decide(
         )
     if corrected:
         reasons.append(Reason(Cause.CORRECTED, Text("reason.corrected")))
+    route = Route.REVIEW if reasons else Route.AUTO
     return Decision(
-        route=Route.REVIEW if reasons else Route.AUTO,
+        route=route,
         reasons=tuple(reasons),
         version=settings.version,
+        disclosed=tuple(
+            disclosures(
+                draft,
+                route=route,
+                findings=findings,
+                match=match,
+                credit=credit,
+                settings=settings,
+            )
+        ),
     )
