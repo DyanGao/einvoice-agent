@@ -152,3 +152,44 @@ def test_wrong_fields_are_counted_per_field_with_positions_folded():
         line["description"] = "other"
     report = score([GOLD], [pred])
     assert report.wrong_by_field == {"lines.*.description": len(GOLD["invoice"]["lines"])}
+
+
+def test_a_perfect_document_has_a_gated_score_of_one():
+    assert score([GOLD], [prediction()]).by_format["ubl"].gated_score == 1.0
+
+
+def test_one_wrong_field_outside_the_gates_keeps_partial_credit():
+    pred = prediction()
+    pred["invoice"]["number"] = "other"
+    bucket = score([GOLD], [pred]).by_format["ubl"]
+    assert bucket.gated_score == pytest.approx(bucket.field_accuracy)
+
+
+def test_one_wrong_vat_rate_scores_the_document_zero():
+    pred = prediction()
+    pred["invoice"]["vat_breakdown"][0]["rate"] = "7"
+    bucket = score([GOLD], [pred]).by_format["ubl"]
+    assert (bucket.gated_score, bucket.gate_failures["tax_rate"]) == (0.0, 1)
+
+
+def test_field_accuracy_is_unchanged_by_a_failed_gate():
+    pred = prediction()
+    pred["invoice"]["vat_breakdown"][0]["rate"] = "7"
+    bucket = score([GOLD], [pred]).by_format["ubl"]
+    assert bucket.field_accuracy > 0.9
+
+
+def test_failures_name_the_hard_gates():
+    pred = prediction()
+    pred["invoice"]["amount_due"] = "0.01"
+    (failure,) = score([GOLD], [pred]).failures
+    assert failure["hard_gates"] == ["amounts"]
+
+
+def test_the_report_with_a_failed_gate_is_json():
+    import json
+
+    pred = prediction()
+    pred["invoice"]["amount_due"] = "0.01"
+    written = json.loads(json.dumps(score([GOLD], [pred]).to_json()))
+    assert written["by_format"]["ubl"]["gate_failures"] == {"amounts": 1}
