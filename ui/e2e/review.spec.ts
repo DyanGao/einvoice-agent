@@ -378,7 +378,9 @@ test("dates in the fields are written the reader's way, and saved as the same da
 test.describe("no English on a German page", () => {
   test.skip(LOCALE !== "de", "the scan reads German pages");
   // What the pages show from the invoices and mails themselves: data, not the UI's text.
-  const DATA = ["sent twice", "not a copy after all", "anna", "ben"];
+  // The thresholds' version ("2026-11-14.1", app/decide/thresholds.json) is an
+  // identifier the decision names, not a decimal written the English way.
+  const DATA = ["sent twice", "not a copy after all", "anna", "ben", /\b\d{4}-\d{2}-\d{2}\.\d+\b/g];
 
   test("the queue, every document, the mail page", async ({ page }) => {
     await page.goto("/");
